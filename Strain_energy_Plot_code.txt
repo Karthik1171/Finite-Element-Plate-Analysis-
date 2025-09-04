@@ -1,0 +1,89 @@
+clc; clear; close all;
+
+% Given Constants
+E = 200e9;        % Young's modulus (Pa)
+nu = 0.3;         % Poisson's ratio
+h = 4e-3;         % Plate thickness (m)
+a = 0.5;          % Plate length (m)
+b = 0.5;          % Plate width (m)
+qz = 1000;        % Transverse load (N/m^2)
+
+D = (E * h^3) / (12 * (1 - nu^2)); % Flexural rigidity
+
+% Grid for computing w(x,y)
+Nx = 50; Ny = 50;
+x = linspace(0, a, Nx);
+y = linspace(0, b, Ny);
+[X, Y] = meshgrid(x, y);
+
+% Define cases for (m,n)
+cases = {1, [1,3], [1,3,5]}; 
+
+% Preallocate strain energy storage
+strain_energy_values = zeros(1, length(cases));
+
+% Define z levels for integration
+Nz = 20;
+z = linspace(-h/2, h/2, Nz);
+dx = x(2) - x(1);
+dy = y(2) - y(1);
+dz = z(2) - z(1);
+
+for c = 1:length(cases)
+    % Compute w(x,y)
+    w = zeros(size(X));
+    m_vals = cases{c};
+    n_vals = cases{c};
+    
+    for m = m_vals
+        for n = n_vals
+            alpha_mn = (16 * qz) / (pi^6 * D * m * n) * (1 / (m^2 / a^2 + n^2 / b^2)^2);
+            w = w + alpha_mn * sin(m * pi * X / a) .* sin(n * pi * Y / b);
+        end
+    end
+
+    % Compute derivatives
+    [wx, wy] = gradient(w, dx, dy);
+    
+    % Initialize displacement components
+    U = zeros(Nx, Ny, Nz);
+    V = zeros(Nx, Ny, Nz);
+    for k = 1:Nz
+        U(:,:,k) = -z(k) .* wx;
+        V(:,:,k) = -z(k) .* wy;
+    end
+    
+    % Compute strain components
+    exx = gradient(U, dx);
+    eyy = gradient(V, dy);
+    exy = 0.5 * (gradient(U, dy) + gradient(V, dx));
+    
+    ezz = -(exx + eyy) * nu / (1 - nu); % Plane stress assumption
+    exz = zeros(size(exx)); % Assuming no shear strain in xz
+    eyz = zeros(size(eyy)); % Assuming no shear strain in yz
+
+    % Compute stress components using Hooke’s Law
+    sxx = E / (1 - nu^2) * (exx + nu * eyy);
+    syy = E / (1 - nu^2) * (eyy + nu * exx);
+    sxy = E / (2 * (1 + nu)) * exy;
+    
+    szz = nu * (sxx + syy); % Plane stress assumption
+    sxz = zeros(size(sxx)); % Assuming no shear stress in xz
+    syz = zeros(size(syy)); % Assuming no shear stress in yz
+
+    % Compute strain energy density
+    U_energy = 0.5 * (sxx .* exx + syy .* eyy + szz .* ezz +  sxy .* exy +  sxz .* exz + syz .* eyz);
+                      
+
+    % Compute total strain energy
+    E_total = sum(U_energy(:)) * dx * dy * dz;
+    strain_energy_values(c) = E_total;
+end
+
+% Plot Strain Energy vs. Cases
+figure;
+plot(1:length(cases), strain_energy_values, 'ro-', 'LineWidth', 2);
+xlabel('Case Number');
+ylabel('Strain Energy (J)');
+title('Strain Energy for All Cases');
+grid on;

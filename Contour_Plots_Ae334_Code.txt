@@ -1,0 +1,82 @@
+clc; clear; close all;
+
+% Given Constants
+E = 200e9;        % Young's modulus (Pa)
+nu = 0.3;         % Poisson's ratio
+h = 4e-3;         % Plate thickness (m)
+a = 0.5;          % Plate length (m)
+b = 0.5;          % Plate width (m)
+qz = 1000;        % Transverse load (N/m^2)
+
+D = (E * h^3) / (12 * (1 - nu^2)); % Flexural rigidity
+
+% Grid for computing w(x,y)
+Nx = 50; Ny = 50;
+x = linspace(0, a, Nx);
+y = linspace(0, b, Ny);
+[X, Y] = meshgrid(x, y);
+
+% Define cases for (m,n)
+cases = {1, [1,3], [1,3,5]};
+colors = ['r', 'b', 'g']; % Colors for plots
+
+% Preallocate storage for results
+w_cases = cell(1, length(cases));
+sigma_mises_cases = cell(1, length(cases));
+
+for c = 1:length(cases)
+    w = zeros(size(X));
+    m_vals = cases{c};
+    n_vals = cases{c};
+    
+    for m = m_vals
+        for n = n_vals
+            alpha_mn = (16 * qz) / (pi^6 * D * m * n) * (1 / (m^2 / a^2 + n^2 / b^2)^2);
+            w = w + alpha_mn * sin(m * pi * X / a) .* sin(n * pi * Y / b);
+        end
+    end
+    w_cases{c} = w;
+    
+    % Compute derivatives
+    [wx, wy] = gradient(w, x(2) - x(1), y(2) - y(1));
+    Nz = 20;
+    z = linspace(-h/2, h/2, Nz);
+    U = zeros(Nx, Ny, Nz);
+    V = zeros(Nx, Ny, Nz);
+    for k = 1:Nz
+        U(:,:,k) = -z(k) * wx;
+        V(:,:,k) = -z(k) * wy;
+    end
+    
+    % Compute strains
+    exx = gradient(U, x(2) - x(1));
+    eyy = gradient(V, y(2) - y(1));
+    exy = 0.5 * (gradient(U, y(2) - y(1)) + gradient(V, x(2) - x(1)));
+    
+    % Compute stresses
+    sxx = E / (1 - nu^2) * (exx + nu * eyy);
+    syy = E / (1 - nu^2) * (eyy + nu * exx);
+    sxy = E / (2 * (1 + nu)) * exy;
+    szx = -cumtrapz(z, gradient(sxx, x(2) - x(1)) + gradient(sxy, y(2) - y(1)), 3);
+    szy = -cumtrapz(z, gradient(syy, y(2) - y(1)) + gradient(sxy, x(2) - x(1)), 3);
+    szz = -cumtrapz(z, gradient(szx, x(2) - x(1)) + gradient(szy, y(2) - y(1)), 3);
+    
+    % Compute von Mises stress
+    sigma_mises_cases{c} = sqrt(sxx.^2 + syy.^2 + szz.^2 - sxx .* syy - syy .* szz - szz .* sxx + 3 *(sxy.^2 + szy.^2 + szx.^2));
+end
+
+% Plot Displacement Contours
+for c = 1:length(cases)
+    figure;
+    contourf(X, Y, w_cases{c}, 20); colorbar;
+    title(['Displacement w(x,y) Case ', num2str(c)]);
+    xlabel('x'); ylabel('y');
+end
+
+% Plot von Mises Stress Contours
+for c = 1:length(cases)
+    figure;
+    contourf(X, Y, sigma_mises_cases{c}(:,:,end), 20); colorbar;
+    title(['Mises Stress Contour at z = h/2, Case ', num2str(c)]);
+    xlabel('x'); ylabel('y');
+end

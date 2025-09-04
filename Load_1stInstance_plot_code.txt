@@ -1,0 +1,94 @@
+clc; clear; close all;
+
+% Given Constants
+E = 200e9;        % Young's modulus (Pa)
+nu = 0.3;         % Poisson's ratio
+h = 4e-3;         % Plate thickness (m)
+a = 0.5;          % Plate length (m)
+b = 0.5;          % Plate width (m)
+
+D = (E * h^3) / (12 * (1 - nu^2)); % Flexural rigidity
+
+% Grid for computing w(x,y)
+Nx = 50; Ny = 50;
+x = linspace(0, a, Nx);
+y = linspace(0, b, Ny);
+[X, Y] = meshgrid(x, y);
+
+% Define cases for (m,n)
+cases = {1, [1,3], [1,3,5]}; 
+colors = ['r', 'b', 'g']; % Colors for plots
+
+% Preallocate storage for results
+qz_values = zeros(1, length(cases));
+alpha_values = zeros(1, length(cases));
+
+Nz = 20;
+z = linspace(-h/2, h/2, Nz);
+xc = round(Nx/2);
+yc = round(Ny/2);
+
+for c = 1:length(cases)
+    alpha = 1; % Initial guess
+    max_mises = 0;
+    
+    % Iteratively find alpha to achieve 450 MPa
+    while max_mises < 450e6  % 450 MPa in Pascals
+        qz = 1000 * alpha; % Adjust qz
+        w = zeros(size(X));
+        m_vals = cases{c};
+        n_vals = cases{c};
+
+        for m = m_vals
+            for n = n_vals
+                alpha_mn = (16 * qz) / (pi^6 * D * m * n) * (1 / (m^2 / a^2 + n^2 / b^2)^2);
+                w = w + alpha_mn * sin(m * pi * X / a) .* sin(n * pi * Y / b);
+            end
+        end
+        
+        % Compute derivatives
+        [wx, wy] = gradient(w, x(2) - x(1), y(2) - y(1));
+        
+        U = zeros(Nx, Ny, Nz);
+        V = zeros(Nx, Ny, Nz);
+        for k = 1:Nz
+            U(:,:,k) = -z(k) .* wx;
+            V(:,:,k) = -z(k) .* wy;
+        end
+        
+        exx = gradient(U, x(2) - x(1));
+        eyy = gradient(V, y(2) - y(1));
+        exy = 0.5 * (gradient(U, y(2) - y(1)) + gradient(V, x(2) - x(1)));
+        
+        sxx = E / (1 - nu^2) * (exx + nu * eyy);
+        syy = E / (1 - nu^2) * (eyy + nu * exx);
+        sxy = E / (2 * (1 + nu)) * exy;
+        
+        % Von Mises Stress Calculation
+        mises_stress = sqrt(sxx.^2 + syy.^2 - sxx .* syy + 3 * sxy.^2);
+        
+        % Get max von Mises stress
+        max_mises = max(mises_stress(:));
+
+        % Increase alpha if max von Mises stress is not yet 450 MPa
+        alpha = alpha + 0.1;
+    end
+    
+    % Store values
+    alpha_values(c) = alpha;
+    qz_values(c) = 1000 * alpha;
+end
+
+% Print results
+fprintf('Case\t Alpha\t\t qz (N/m^2)\n');
+for c = 1:length(cases)
+    fprintf('%d\t %.3f\t %.3f\n', c, alpha_values(c), qz_values(c));
+end
+
+% Plot qz values vs. cases
+figure;
+plot(1:length(cases), qz_values, 'bo-', 'LineWidth', 2);
+xlabel('Cases');
+ylabel('Load at 1st instance (N/m^2)');
+title('Load at first instance of yielding for all Cases');
+grid on;
